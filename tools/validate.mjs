@@ -116,6 +116,8 @@ const textFiles = [
   "background.js",
   "content/riftstream.js",
   "content/engine.js",
+  "content/build.js",
+  "content/sets.js",
   "content/panel.js",
   "content/roleta.js",
   "content/twitch.js",

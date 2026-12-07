@@ -4,6 +4,38 @@ Todas as mudanças relevantes deste projeto são registradas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o
 projeto usa versionamento semântico.
 
+## [3.5.0] - 2026-12-07
+
+### Adicionado
+
+- **Laboratório de build (aba Base).** Um modelo dos atributos do jogo —
+  `dano = ataque × velocidade × (1 + crítico × (0,75 + dano crítico))`,
+  `vida ef = vida × (1 + 4 × defesa / 100)` e `FC ∝ √(dano × vida ef)` — confere
+  com `/api/me/character` (diferença < 0,03% no FC). Ele testa todas as
+  combinações de arma/elmo/armadura/anel da mochila, aplica os bônus de conjunto
+  2/3 peças, projeta gemas do inventário e ranqueia o melhor resultado.
+- **Resposta direta sobre gemas em Arcano.** O painel mostra o FC do set atual,
+  do melhor conjunto Arcano/Celestial possível e quanto renderia remanejar as
+  gemas. Com a mochila atual, mover as gemas para o Arcano de Nv. 167–278
+  **perde** força: os Arcanos são de nível baixo e quebram o 3/3 Singularidade
+  (+40% Ataque, +20% Vida, +10% Crítico). O ganho real vem de subir o item level
+  do Arcano e fechar o 3/3, não de trocar as pedras.
+- **Gemas ideais sem autoengaste destrutivo.** O laboratório calcula a melhor
+  distribuição possível com as gemas que você já tem e quantas trocas custaria.
+  A extensão **não** retira gema sozinha — retirar pode quebrar a pedra (só
+  volta com a taxa de preservação).
+- **Raridade Celestial e fusão Arcano → Celestial.** 4 Arcanos viram 1 Celestial
+  com 20% de chance (piso Nv. 140), atrás do switch **Forjar Celestial**,
+  desligado por padrão. Arcano só entra como material com esse switch ligado;
+  equipados, favoritos e itens com gema continuam protegidos.
+
+### Corrigido
+
+- **Tabela de conjuntos no cliente.** O painel agora lê os 48 conjuntos do
+  bundle (bônus 2 e 3 peças, classe e tier) em vez de assumir só Imortal.
+- **Piso e chance da roleta celestial** vêm da wiki (`fuseCelestialChance`) e o
+  Pergaminho Supremo passou a valer também na roleta de Celestial.
+
 ## [3.4.3] - 2026-11-26
 
 ### Corrigido

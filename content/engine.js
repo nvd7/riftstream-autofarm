@@ -41,11 +41,11 @@
   const TEMPO_TRAVA = 8000;            // espera máxima pela trava entre abas
   const TEMPO_ESGOTADO = "tempo";
 
-  const RARIDADES = ["comum", "incomum", "raro", "epico", "lendario", "evento", "imortal", "arcano"];
+  const RARIDADES = ["comum", "incomum", "raro", "epico", "lendario", "evento", "imortal", "arcano", "celestial"];
   const TIPOS = { weapon: "arma", helmet: "elmo", armor: "armadura", ring: "anel" };
   const ATRIBUTOS = { forca: "str", vitalidade: "vit", defesa: "def", agilidade: "agi", sorte: "luk" };
   const NOMES = { forca: "Força", vitalidade: "Vitalidade", defesa: "Defesa", agilidade: "Agilidade", sorte: "Sorte" };
-  const RARIDADE_NOME = ["Comum", "Incomum", "Raro", "Épico", "Lendário", "Evento", "Imortal", "Arcano"];
+  const RARIDADE_NOME = ["Comum", "Incomum", "Raro", "Épico", "Lendário", "Evento", "Imortal", "Arcano", "Celestial"];
   const FORGE_COST_FACTOR = [1, 1.35, 1.8, 2.5, 4, 3, 7, 11];
   // Alvo Lendário+ passa pela roleta; abaixo disso a forja é garantida.
   const ROLETA_MIN = 4;
@@ -53,13 +53,13 @@
   // recebe piso 100 e a que gera Arcano recebe piso 130. Na prática, quatro
   // Lendários de nível baixo já devolvem um Imortal Nv. 100+, e quatro
   // Imortais Nv. 100 devolvem um Arcano Nv. 130+. É o atalho para o set.
-  const PISO_RESULTADO = { 6: 100, 7: 130 };
+  const PISO_RESULTADO = { 6: 100, 7: 130, 8: 140 };
   // Bundle: cada falha seguida na mesma raridade/tipo soma um passo de chance,
   // no máximo cinco vezes (gelo nível 5 = +10% com o passo padrão de 2%).
   const GELO_MAX = 5;
   // Valores de partida, substituídos pela wiki e, depois, pelo `chance` que o
   // próprio servidor devolve em cada fusão.
-  const CHANCE_PADRAO = { 4: 0.6, 5: 0.6, 6: 0.35, 7: 0.25 };
+  const CHANCE_PADRAO = { 4: 0.6, 5: 0.6, 6: 0.35, 7: 0.25, 8: 0.2 };
   const ESTRATEGIAS = ["conservador", "agressivo", "bruto"];
   const GEM_TYPES = ["ruby", "sapphire", "topaz", "emerald", "amethyst"];
   const GEM_PRIO = {
@@ -112,7 +112,10 @@
       chanceMinima: 0,
       // Caçar o set arcano: libera a fusão de Imortal (4 → Arcano) e mantém o
       // melhor item de cada tipo protegido, em vez de virar material.
-      arcano: true
+      arcano: true,
+      // Arcano → Celestial (4 Arcanos, 20%, piso Nv. 140). Desligado por padrão:
+      // consome quatro itens caros e pode perder tudo na roleta.
+      celestial: false
     },
     stats: {
       ligado: true,
@@ -209,6 +212,7 @@
     // Sem a chave (config antiga) o padrão é caçar arcano: é o que o modo
     // automático espera e o que dá o maior salto de força.
     out.forge.arcano = out.forge.arcano !== false;
+    out.forge.celestial = out.forge.celestial === true;
     out.transmog.alvoSlot = ["arma","elmo","armadura","anel"].includes(out.transmog.alvoSlot) ? out.transmog.alvoSlot : "arma";
     out.transmog.fonteSlot = ["arma","elmo","armadura","anel"].includes(out.transmog.fonteSlot) ? out.transmog.fonteSlot : "arma";
     // O autosell do site roda fora da extensão e não conhece a reserva da
@@ -556,9 +560,12 @@
 
   // Regra do jogo: equipamento de qualquer raridade abaixo de Arcano pode ser
   // forjado. Equipados, favoritos e com gemas ficam de fora. Lendário vira
-  // Imortal (4 itens) e Imortal vira Arcano (4 itens), ambos com roleta.
+  // Imortal, Imortal vira Arcano e Arcano vira Celestial (4 itens, roleta).
+  // Arcano como material só entra com `forge.celestial` ligado: é caro e
+  // destrutivo, então não pode ser o padrão.
   const podeForjar = (i) => !i.equipped && !i.favorite && TIPOS[i.slot] &&
-    !i.gems?.length && nivelRaridade(i) <= 6;
+    !i.gems?.length && (nivelRaridade(i) <= 6 ||
+      (nivelRaridade(i) === 7 && !!s().forge.celestial));
 
   // Usa a mesma comparação da tela de detalhes do jogo (Força de Combate com o item equipado).
   async function ehMelhor(item, cls) {
@@ -611,9 +618,11 @@
     if (!podeForjar(i) || recemCriadosAlq.has(i.id)) return false;
     const f = s().forge;
     const r = nivelRaridade(i);
-    // `arcano` libera Imortal mesmo com o chip desligado: sem essa fusão o set
-    // arcano é inalcançável (Arcano não pode ser forjado de novo).
-    const permitida = f.raridades[RARIDADES[r]] || (f.arcano && r === 6);
+    // `arcano` libera Imortal mesmo com o chip desligado. Arcano como material
+    // só entra com `celestial` ligado, porque a fusão para Celestial é 20%.
+    const permitida = r === 7
+      ? !!f.celestial
+      : (f.raridades[RARIDADES[r]] || (f.arcano && r === 6));
     return !!(permitida && f.tipos[TIPOS[i.slot]]);
   }
 
@@ -758,7 +767,8 @@
       const pares = {
         4: w?.fuseEpicChance,
         6: w?.fuseImmortalChance,
-        7: w?.fuseArcaneChance
+        7: w?.fuseArcaneChance,
+        8: w?.fuseCelestialChance
       };
       for (const [destino, valor] of Object.entries(pares)) {
         const n = num(valor, NaN);
@@ -792,8 +802,8 @@
   // mais barato para a roleta passar.
   const SCROLL_KINDS = {
     luckscroll: { destinos: [4, 5, 6, 7], bonus: 0.1 },
-    bigscroll: { destinos: [6, 7], bonus: 0.25 },
-    arcanescroll: { destinos: [7], bonus: 0.5 }
+    bigscroll: { destinos: [6, 7, 8], bonus: 0.25 },
+    arcanescroll: { destinos: [7, 8], bonus: 0.5 }
   };
 
   function estoqueDe(i) {
@@ -1835,6 +1845,28 @@
 
   /* --------------------------------- rodada ------------------------------- */
 
+  // Laboratório de build (content/build.js). Roda no máximo a cada 5 min para
+  // não pesar: ele testa combinações de itens, conjuntos e gemas com o modelo
+  // do jogo e grava o resultado em `rsafBuild` para o painel.
+  const BUILD_TTL = 5 * 60 * 1000;
+  let buildAt = 0;
+  async function analisarBuild(ch, force = false) {
+    if (!window.RSAFBuild || typeof window.RSAFBuild.analisar !== "function") return null;
+    if (!force && Date.now() - buildAt < BUILD_TTL) return null;
+    if (!ch) {
+      try { ch = await api("/api/me/character"); } catch { return null; }
+    }
+    buildAt = Date.now();
+    try {
+      const r = window.RSAFBuild.analisar(ch);
+      if (r && store) await store.set({ rsafBuild: r });
+      return r;
+    } catch (e) {
+      console.warn("[Build]", e);
+      return null;
+    }
+  }
+
   async function rodada() {
     vendasNaRodada = 0;
     await configurarVendaLote();
@@ -1883,6 +1915,7 @@
     }
 
     if (ch) {
+      await analisarBuild(ch);
       status.counts = {
         forja: contarGruposForja(ch),
         venda: contarVendaveis(ch),
@@ -2053,8 +2086,14 @@
       get ocupado() { return ocupado; },
       get moduloLigado() { return moduloLigado(); },
       ciclo,
-      rodar: () => rodada().catch((e) => console.warn("[Rift Auto] rodada manual", e))
+      rodar: () => rodada().catch((e) => console.warn("[Rift Auto] rodada manual", e)),
+      analisarBuild: (forcar = true) => analisarBuild(null, forcar)
     };
+
+    // Botão "Analisar build" do painel: recalcula agora, sem esperar a rodada.
+    document.addEventListener("rsaf:analisar-build", () => {
+      analisarBuild(null, true).catch((e) => console.warn("[Build] manual", e));
+    });
 
     chrome.storage.onChanged.addListener((m) => {
       if (m[KEY]) aplicarConfig(m[KEY].newValue);

@@ -57,3 +57,27 @@ Fora do escopo:
 O projeto é mantido por uma pessoa, sem SLA. Relatos são analisados assim que
 possível; correções relevantes são publicadas como patch e registradas no
 [CHANGELOG.md](CHANGELOG.md).
+
+## Auditoria da API do jogo (RiftStream AutoFarm → riftstream.com.br)
+
+Levantamento de segurança do ponto de extensão — não inclui código de abuso
+contra servidores de terceiros:
+
+- `GET /api/me` exige bearer token (`401` sem credencial). A extensão lê o token
+  da `localStorage["og.token"]` da própria página do jogo.
+- Endpoints de item usam path param (`/api/me/items/{id}/compare`) e o servidor
+  responde `Item não encontrado` para IDs de outros jogadores — a checagem de
+  propriedade acontece antes de devolver dados.
+- `GET /api/wiki` e `GET /api/ranking/*` são públicos por design (leaderboard e
+  chances de fusão); não há dado do jogador ali.
+- `GET /api/me/items/{id}/gem-preview` expõe a rolagem prevista de uma gema; o
+  cliente não sorteia e o servidor decide.
+- Endpoints de escrita (`socket`, `enhance`, `alchemy`) continuam autenticados
+  e restritos a items do dono; não foram testados mutatoriamente.
+
+## Limitações
+
+- O token vive em `localStorage` (não httpOnly) — risco padrão contra XSS; o
+  valor é o mesmo usado pela página do jogo, não é copiado para contexto externo.
+- Os endpoints de comparativo (`simGems=true`) são computação no servidor; a
+  extensão apenas lê e decide.

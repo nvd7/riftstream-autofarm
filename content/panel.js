@@ -20,6 +20,7 @@
   const PLAY_KEY = "rsafPlay";
   const CHAT_KEY = "rsafChat";
   const CHAT_CLOCK_KEY = "rsafChatClock";
+  const BUILD_KEY = "rsafBuild";
 
   // Lê a versão direto do manifest para nunca ficar defasada no rodapé.
   let VERSION = "2.7.2";
@@ -58,7 +59,8 @@
           useScroll: true,
           estrategia: "bruto",
           chanceMinima: 0,
-          arcano: true
+          arcano: true,
+          celestial: false
         },
         stats: {
           ligado: true, modo: "otimo", foco: "fc",
@@ -128,6 +130,8 @@
   // Estado do keepalive do chat e da última leitura de `/api/me`.
   let chat = { lastAt: 0, sentAt: 0, sentText: null, sentChannel: "", verifyAt: 0, lastError: null, retryAt: 0 };
   let clock = { ok: false, readAt: 0, restanteMin: null, janela: null, afk: null, canal: null, reason: null };
+  // Última análise do laboratório de build (content/build.js via engine).
+  let build = null;
 
   const host = document.createElement("div");
   host.id = "rsaf-panel";
@@ -598,6 +602,12 @@
                 <div><b id="diagForja">0</b><span>grupos prontos</span></div>
                 <div><b id="diagVenda">0</b><span>vendáveis</span></div>
               </div>
+              <div class="statusbox" id="buildBox" style="border-left-color:var(--mint)">
+                <span id="buildSet">Build: analisando…</span>
+                <small id="buildNext">O laboratório testa itens, conjuntos e gemas.</small>
+              </div>
+              <div class="list" id="buildList"></div>
+              <button class="playBtn" id="btnBuild" type="button">Analisar build agora</button>
               <div class="list" id="statusList"></div>
               <div class="counters" id="counters"></div>
               <p class="warn">
@@ -622,6 +632,10 @@
               <div class="row">
                 <span class="grow">Caçar set Arcano<small>4 Imortais viram Arcano; o melhor de cada tipo fica protegido</small></span>
                 <button class="sw" id="swArcano"></button>
+              </div>
+              <div class="row">
+                <span class="grow">Forjar Celestial<small>4 Arcanos viram 1 Celestial (20%, piso Nv. 140)</small></span>
+                <button class="sw" id="swCelestial"></button>
               </div>
               <h3>Forjar para</h3>
               <div class="chips" id="chipsRarity"></div>
@@ -1238,6 +1252,10 @@
     cfg.settings.forge.arcano = !(cfg.settings.forge.arcano !== false);
     salvarCfg();
   });
+  q("swCelestial").addEventListener("click", () => {
+    cfg.settings.forge.celestial = cfg.settings.forge.celestial !== true;
+    salvarCfg();
+  });
   q("forgeChance").addEventListener("input", () => {
     const v = parseInt(q("forgeChance").value.replace(/\D/g, ""), 10);
     cfg.settings.forge.chanceMinima = Number.isNaN(v) ? 25 : Math.max(0, Math.min(100, v));
@@ -1370,6 +1388,14 @@
   q("fontRange").addEventListener("input", (e) => {
     cfg.settings.font = Number(e.target.value);
     salvarCfg();
+  });
+
+  q("btnBuild").addEventListener("click", () => {
+    const b = q("btnBuild");
+    b.disabled = true;
+    q("buildNext").textContent = "Analisando itens, conjuntos e gemas…";
+    document.dispatchEvent(new CustomEvent("rsaf:analisar-build"));
+    setTimeout(() => { b.disabled = false; }, 5000);
   });
 
   q("tabs").addEventListener("click", (e) => {
@@ -1559,6 +1585,52 @@
       : "Entre no jogo para comparar seu FC com o líder";
   }
 
+  function pintarBuild() {
+    const caixa = q("buildBox"), lista = q("buildList");
+    if (!caixa || !lista) return;
+    const titulo = q("buildSet"), proximo = q("buildNext");
+    const pct = (x) => `${(Math.abs(Number(x) || 0) * 100).toFixed(Math.abs(x) >= 0.1 ? 0 : 1)}%`;
+    if (!build) {
+      titulo.textContent = "Build: aguardando análise";
+      proximo.textContent = "Toque em Analisar build agora.";
+      lista.textContent = "";
+      return;
+    }
+    titulo.textContent = `${(build.atual.sets || []).join(" + ") || "sem conjunto"} · ${fmt(Math.round(build.atual.power))} FC`;
+    proximo.textContent = build.proximo || "";
+    const linhas = [["Atual", `${fmt(Math.round(build.atual.power))} FC · ${build.atual.sockets} engastes`]];
+    const melhor = build.melhor;
+    const mesmaEquip = melhor && melhor.ids && melhor.ids.slice().sort().join("|") === (build.atual.ids || []).slice().sort().join("|");
+    if (melhor && !mesmaEquip && melhor.power > build.atual.power * 1.001) {
+      linhas.push(["Melhor com o que você tem", `${fmt(Math.round(melhor.power))} FC`]);
+    }
+    if (build.gemas?.movimentos > 0) {
+      linhas.push(["Gemas ideais", `+${fmt(Math.round(build.gemas.ganho))} FC em ${build.gemas.movimentos} troca(s)`]);
+    }
+    for (const [nome, c] of [["Arcano", build.arcano], ["Celestial", build.celestial]]) {
+      if (!c) continue;
+      const dif = c.power / build.atual.power - 1;
+      linhas.push([`${nome} · ${c.nome} ${c.completo ? "3/3" : c.pecas + "/3"}`,
+        `${fmt(Math.round(c.power))} FC · ${dif >= 0 ? "+" : "-"}${pct(dif)}`]);
+    }
+    lista.textContent = "";
+    for (const [nome, texto] of linhas) {
+      const item = document.createElement("div");
+      item.className = "item";
+      const marca = document.createElement("span");
+      marca.className = "s on";
+      const corpo = document.createElement("div");
+      corpo.className = "t";
+      const b = document.createElement("b");
+      b.textContent = nome;
+      const small = document.createElement("small");
+      small.textContent = texto;
+      corpo.append(b, small);
+      item.append(marca, corpo);
+      lista.append(item);
+    }
+  }
+
   function desenhar() {
     const st = cfg.settings;
     // Falha rápida e com nome: um id faltando no template não pode deixar o
@@ -1607,6 +1679,7 @@
     q("charPower").textContent = ch ? fmt(ch.power) : "—";
     q("diagForja").textContent = st.forge.ligado ? fmt(status.counts?.forja ?? 0) : "off";
     q("diagVenda").textContent = st.sell.ligado ? fmt(status.counts?.venda ?? 0) : "off";
+    pintarBuild();
 
     const lista = q("statusList");
     lista.textContent = "";
@@ -1757,11 +1830,12 @@
     q("swForge").classList.toggle("on", !!st.forge.ligado);
     q("swForgeScroll").classList.toggle("on", !!st.forge.useScroll);
     q("swArcano").classList.toggle("on", st.forge.arcano !== false);
+    q("swCelestial").classList.toggle("on", st.forge.celestial === true);
     chipsRarity.forEach(([id, b]) => b.classList.toggle("on", !!st.forge.raridades[id]));
     chipsType.forEach(([id, b]) => b.classList.toggle("on", !!st.forge.tipos[id]));
     chipsEstrategia.forEach(([id, b]) => b.classList.toggle("on", id === (st.forge.estrategia || "agressivo")));
     if (!ativo(q("forgeChance"))) q("forgeChance").value = st.forge.chanceMinima ?? 25;
-    q("forgeRisk").hidden = st.forge.arcano === false &&
+    q("forgeRisk").hidden = st.forge.arcano === false && !st.forge.celestial &&
       !["epico", "lendario", "imortal"].some((id) => st.forge.raridades[id]);
     const arco = status.counts?.arcano;
     if (arco) {
@@ -1875,7 +1949,7 @@
   /* ------------------------------- sincronia ------------------------------ */
 
   async function lerTudo() {
-    const r = await store.get([KEY, STATS_KEY, STATUS_KEY, UI_KEY, PLAY_KEY, CHAT_KEY, CHAT_CLOCK_KEY]);
+    const r = await store.get([KEY, STATS_KEY, STATUS_KEY, UI_KEY, PLAY_KEY, CHAT_KEY, CHAT_CLOCK_KEY, BUILD_KEY]);
     if (r[KEY]) {
       cfg.running = r[KEY].running === true;
       cfg.settings = merge(defaults().settings, r[KEY].settings);
@@ -1894,6 +1968,7 @@
     if (r[PLAY_KEY]) play = { ...play, ...r[PLAY_KEY] };
     if (r[CHAT_KEY]) chat = { ...chat, ...r[CHAT_KEY] };
     if (r[CHAT_CLOCK_KEY]) clock = { ...clock, ...r[CHAT_CLOCK_KEY] };
+    if (r[BUILD_KEY]) build = r[BUILD_KEY];
     if (r[UI_KEY]) ui = { ...ui, ...r[UI_KEY] };
     desenhar();
   }
@@ -1923,6 +1998,10 @@
     }
     if (m[CHAT_CLOCK_KEY]?.newValue) {
       clock = { ...clock, ...m[CHAT_CLOCK_KEY].newValue };
+      desenhar();
+    }
+    if (m[BUILD_KEY]?.newValue) {
+      build = m[BUILD_KEY].newValue;
       desenhar();
     }
   });

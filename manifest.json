@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "RiftStream AutoFarm",
   "short_name": "RiftStream Farm",
-  "version": "3.4.3",
-  "description": "Build high em um toque: forja agressiva, atributos por ganho, gemas, alquimia e ranking Top 1.",
+  "version": "3.5.0",
+  "description": "Build high em um toque: laboratório de build, forja até Celestial, gemas, alquimia e ranking Top 1.",
   "author": "nvd7",
   "homepage_url": "https://github.com/nvd7/riftstream-autofarm",
   "permissions": [
@@ -26,7 +26,7 @@
   "content_scripts": [
     {
       "matches": ["https://riftstream.com.br/*", "https://www.riftstream.com.br/*"],
-      "js": ["content/themes.js", "content/riftstream.js", "content/engine.js", "content/panel.js"],
+      "js": ["content/sets.js", "content/build.js", "content/themes.js", "content/riftstream.js", "content/engine.js", "content/panel.js"],
       "run_at": "document_idle"
     },
     {

@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://developer.chrome.com/docs/extensions/develop/migrate"><img src="https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Manifest V3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-34d399" alt="Licença MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-3.4.3-a855f7" alt="Versão 3.4.3"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-3.5.0-a855f7" alt="Versão 3.5.0"></a>
   <img src="https://img.shields.io/badge/idioma-PT--BR-0b1220" alt="Português do Brasil">
   <a href="https://github.com/nvd7"><img src="https://img.shields.io/badge/made%20by-nvd7-f5c451" alt="made by nvd7"></a>
   <img src="https://img.shields.io/badge/telemetria-nenhuma-34d399" alt="Sem telemetria">
@@ -34,6 +34,14 @@
 <p align="center">
   <sub><b>Painel dentro do jogo</b> · <b>tema único Rift Violet</b> · <b>build high sem freio</b> · <b>estratégia Top 1</b></sub>
 </p>
+
+> [!NOTE]
+> **v3.5.0 — Laboratório de Build + Celestial.** A aba **Base** ganhou um
+> laboratório que simula atributos, conjuntos 2/3 peças e gemas, e responde se
+> vale trocar o set Imortal por Arcano (com a mochila típica, não vale: o Arcano
+> de nível baixo quebra o 3/3). A forja agora entende **Celestial** (4 Arcanos,
+> 20%, piso Nv. 140), atrás de um switch desligado por padrão. Nenhuma gema é
+> retirada automaticamente.
 
 > [!NOTE]
 > **v3.4.0 — Rift Violet / Build High.** Um tema só (preto, ondas violeta/rosa e
