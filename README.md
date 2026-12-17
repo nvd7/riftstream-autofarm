@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://developer.chrome.com/docs/extensions/develop/migrate"><img src="https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Manifest V3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-34d399" alt="Licença MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-3.5.0-a855f7" alt="Versão 3.5.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-4.0.0-a855f7" alt="Versão 4.0.0"></a>
   <img src="https://img.shields.io/badge/idioma-PT--BR-0b1220" alt="Português do Brasil">
   <a href="https://github.com/nvd7"><img src="https://img.shields.io/badge/made%20by-nvd7-f5c451" alt="made by nvd7"></a>
   <img src="https://img.shields.io/badge/telemetria-nenhuma-34d399" alt="Sem telemetria">
@@ -34,6 +34,18 @@
 <p align="center">
   <sub><b>Painel dentro do jogo</b> · <b>tema único Rift Violet</b> · <b>build high sem freio</b> · <b>estratégia Top 1</b></sub>
 </p>
+
+> [!NOTE]
+> **v4.0.0 — Piloto automático de verdade.** Novo módulo **Extras** no painel:
+> **Missões** (resgata diárias e semanais prontas sozinho), **Duelos** (escolhe
+> por conta própria o adversário com melhor chance × Honra, respeita a energia,
+> usa a atualização grátis e registra vitórias/derrotas) e **Sigilos** (engasta
+> a melhor passiva da classe na arma Celestial equipada). A forja agora libera
+> Celestial nos **quatro tipos** (arma, elmo, armadura e anel) com fator de
+> custo 16, entende o **Pergaminho da Biblioteca** (-5% de chance, itens
+> protegidos na falha) e nunca usa material que o laboratório de build apontou
+> como melhor conjunto. Arcano e Celestial não vão mais para a alquimia. No
+> automático, a alquimia escolhe a maior raridade que já fecha os fragmentos.
 
 > [!NOTE]
 > **v3.5.0 — Laboratório de Build + Celestial.** A aba **Base** ganhou um
@@ -112,8 +124,8 @@ Tudo acontece na sua máquina. Nenhum dado vai para servidores do projeto.
 - **Painel flutuante ◆** injetado em `riftstream.com.br`, num Shadow DOM (não
   briga com o CSS do site). Arraste pelo cabeçalho, minimize ou feche; ao fechar
   ele vira uma bolinha no canto para reabrir.
-- **Nove abas:** Auto, Início, Forja, Atributos, Gemas, Venda, Alquimia, Transmog
-  e Ajustes.
+- **Dez abas:** Auto, Base, Forja, Upar, Gemas, Venda, Alquimia, Transmog,
+  Extras (missões, duelos e sigilos) e Ajustes.
 - **Auto (um botão só):** toque em **Farmar sozinho** e pronto. Tudo ligado em
   build high: reserva zero, forja `bruto` sem chance mínima, atributos `ótimo`
   com foco em dano, engaste em massa, alquimia e transmog. A **forja tem
@@ -315,6 +327,7 @@ popup.
 | **Venda** | Venda individual sem VIP, lote VIP e organizar baús |
 | **Alquimia** | Reciclar, criar peças e subir de nível |
 | **Transmog** | Trocar a aparência do item equipado |
+| **Extras** | Resgatar missões, duelos automáticos por chance × Honra e sigilo na arma Celestial |
 | **Ajustes** | Tema, fonte, roleta rápida e posição do painel |
 
 ### Comandos (no chat da Twitch)

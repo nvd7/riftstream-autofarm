@@ -338,5 +338,13 @@ window.RSAF_SETS = {
     "b2": "+38% Ataque, +14% Crítico",
     "b3": "+68% Ataque, +20% Crítico, +15% Vida",
     "r": "celestial"
+  },
+  "libcanon": {
+    "n": "Cânone Proibido",
+    "c": "all",
+    "shared": true,
+    "b2": "+38% Ataque, +25% Vida",
+    "b3": "+66% Ataque, +40% Vida, +12% Crítico, +15% Vel.",
+    "r": "celestial"
   }
 };

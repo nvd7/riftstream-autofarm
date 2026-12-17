@@ -32,7 +32,7 @@ function carregarEngine(opcoes = {}) {
     navigator: {},
     localStorage: { getItem: () => "token" },
     location: { origin: "https://riftstream.com.br" },
-    __FORJA_SIMULAR: true,
+    __FORJA_SIMULAR: opcoes.simular !== false,
     __plano: []
   };
   contexto.window = contexto;
@@ -486,6 +486,101 @@ teste("rodada: imortal só vira arcano acima da chance mínima", async () => {
   await solto.rodar();
   assert.ok(solto.plano().some((l) => l.startsWith("forja imortal arma") && l.includes("chance 25%")),
     `deveria forjar; plano: ${solto.plano().join(" | ")}`);
+});
+
+teste("Arcano vira Celestial nos 4 tipos e custa fator 16", () => {
+  const api = carregarEngine();
+  api.definirSettings(configAuto({ forge: { ligado: true, auto: true, arcano: true, celestial: true,
+    raridades: { comum: true, incomum: true, raro: true, epico: true, lendario: true, imortal: true },
+    tipos: { arma: true, elmo: true, armadura: true, anel: true } } }));
+  const arcanos = Array.from({ length: 4 }, () => item({ slot: "helmet", rarity: 7, itemLevel: 400 }));
+  const grupos = api.gruposForja({ items: arcanos, cls: "warrior" });
+  assert.equal(grupos.length, 1, "4 arcanos de elmo formam grupo de Celestial");
+  assert.equal(grupos[0].precisa, 4);
+  assert.equal(api.estimarCusto(arcanos, 8), 31456, "bundle: floor(400*1.15)=459, meio 489, (5+978)*16*2");
+  const [lo, hi] = api.resultadoFaixa(arcanos, 8);
+  assert.deepEqual([lo, hi], [459, 520]);
+});
+
+teste("Pergaminho da Biblioteca protege os itens nas roletas caras", () => {
+  const api = carregarEngine();
+  api.definirSettings(configAuto());
+  const biblioteca = item({ slot: "consumable", kind: "luckscroll", rarity: 7, look: 3, name: "Pergaminho da Biblioteca", bonus: -0.05, count: 1 });
+  const supremo = item({ slot: "consumable", kind: "luckscroll", rarity: 7, look: 0, name: "Pergaminho Supremo de Sorte", bonus: 0.5, count: 1 });
+  const ch = { items: [biblioteca, supremo], cls: "warrior" };
+  const escolhaCel = api.melhorPergaminho(ch, 8, new Set(), 0.2);
+  assert.equal(escolhaCel.item.id, biblioteca.id, "Celestial: protege os 4 arcanos");
+  assert.equal(escolhaCel.protege, true);
+  const escolhaArc = api.melhorPergaminho(ch, 7, new Set(), 0.25);
+  assert.equal(escolhaArc.item.id, supremo.id, "Arcano: Supremo (+50%) vence a proteção");
+});
+
+teste("missões: resgata diária e semanal prontas, uma por chamada", async () => {
+  let daily = [{ period: "d", slot: 0, title: "Cause dano", done: true, claimed: false },
+    { period: "d", slot: 1, title: "Jogue", done: false, claimed: false }];
+  let weekly = [{ period: "w", slot: 0, title: "Eventos", done: true, claimed: false }];
+  const calls = [];
+  const ok = (b) => ({ ok: true, status: 200, json: async () => b });
+  const api = carregarEngine({ simular: false, fetch: async (url, op = {}) => {
+    if (url.endsWith("/api/missions")) return ok({ daily, weekly });
+    if (url.endsWith("/api/missions/claim")) {
+      const corpo = JSON.parse(op.body);
+      calls.push(corpo);
+      const marcar = (l) => l.map((m) => m.period === corpo.period && m.slot === corpo.slot ? { ...m, claimed: true } : m);
+      daily = marcar(daily); weekly = marcar(weekly);
+      return ok({ missions: { daily, weekly }, message: "ok" });
+    }
+    return ok({});
+  }});
+  api.definirSettings(configAuto());
+  assert.equal(await api.missoesUm(), true, "primeira pronta resgatada");
+  assert.equal(await api.missoesUm(), true, "segunda pronta resgatada");
+  assert.equal(await api.missoesUm(), false, "sem prontas, para");
+  assert.deepEqual(calls, [{ period: "d", slot: 0 }, { period: "w", slot: 0 }]);
+  assert.ok(api.stats.missionResgatadas >= 2);
+});
+
+teste("sigilo: melhor passiva da classe vai para a arma Celestial", async () => {
+  const api = carregarEngine();
+  api.definirSettings(configAuto());
+  const ch = { cls: "warrior", sigils: [{ count: 1, passiveId: 7 }, { count: 1, passiveId: 12 }, { count: 1, passiveId: 3 }],
+    items: [{ id: "w1", name: "Katana Celestial", slot: "weapon", equipped: true, passiveSlot: true, passive: 0 }] };
+  assert.equal(api.melhorSigilo(ch).passiveId, 12, "guerreiro: Onda de Choque primeiro");
+  const archer = { cls: "archer", sigils: [{ count: 1, passiveId: 12 }, { count: 1, passiveId: 10 }] };
+  assert.equal(api.melhorSigilo(archer).passiveId, 10, "arqueiro: Salva Celestial primeiro");
+  const cleric = { cls: "cleric", sigils: [{ count: 1, passiveId: 13 }, { count: 1, passiveId: 14 }] };
+  assert.equal(api.melhorSigilo(cleric).passiveId, 14, "clérigo: Luz Persistente primeiro");
+  assert.equal(await api.sigilarUm(ch), true);
+  assert.ok(api.plano().some((l) => l.includes("sigilo Onda de Choque")), "engasta o melhor sigilo");
+});
+
+teste("duelos: escolhe o adversário vencível e respeita maxRodada", async () => {
+  const ok = (b) => ({ ok: true, status: 200, json: async () => b });
+  const me = { maxHp: 1e5, atk: 5e4, def: 2e4, aspd: 30, crit: 60, critDmg: 24 };
+  const forte = { maxHp: 5e5, atk: 9e5, def: 4e4, aspd: 30, crit: 60, critDmg: 24 };
+  const fraco = { maxHp: 1e3, atk: 100, def: 10, aspd: 1, crit: 5, critDmg: 0 };
+  const duelos = { state: { energy: 100, energyCost: 20, honor: 400, refreshFreeIn: 60 },
+    opponents: [{ userId: "a", name: "Forte", winGain: 100 }, { userId: "b", name: "Fraco", winGain: 90 }], history: [] };
+  const api = carregarEngine({ fetch: async (url) => {
+    if (url.endsWith("/api/duels")) return ok(duelos);
+    if (url.includes("/inspect/a")) return ok({ me: { stats: me }, opp: { stats: forte } });
+    if (url.includes("/inspect/b")) return ok({ me: { stats: me }, opp: { stats: fraco } });
+    return ok({});
+  }});
+  api.definirSettings(configAuto({ duels: { ligado: true, maxRodada: 1, minChance: 55, refreshGratis: true } }));
+  assert.equal(await api.duelosUm({ cls: "warrior", stats: me }), true);
+  assert.ok(api.plano().some((l) => l.startsWith("duelo vs Fraco")), api.plano().join(" | "));
+  assert.equal(await api.duelosUm({ cls: "warrior", stats: me }), false, "maxRodada=1");
+});
+
+teste("peça do melhor conjunto do laboratório não vira material", () => {
+  const api = carregarEngine();
+  api.definirSettings(configAuto());
+  api.definirBuild({ atual: { power: 100, ids: ["eq"] }, melhor: { power: 120, ids: ["eq", "x"] } });
+  assert.equal(api.protegidoPeloBuild({ id: "x" }), true);
+  assert.equal(api.protegidoPeloBuild({ id: "y" }), false);
+  api.definirBuild({ atual: { power: 100 }, melhor: { power: 100.1, ids: ["x"] } });
+  assert.equal(api.protegidoPeloBuild({ id: "x" }), false, "só protege se o conjunto for melhor");
 });
 
 let falhas = 0;

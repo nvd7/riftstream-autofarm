@@ -23,7 +23,7 @@
   const BUILD_KEY = "rsafBuild";
 
   // Lê a versão direto do manifest para nunca ficar defasada no rodapé.
-  let VERSION = "2.7.2";
+  let VERSION = "4.0.0";
   try {
     if (typeof chrome !== "undefined" && chrome.runtime?.getManifest) {
       VERSION = chrome.runtime.getManifest().version || VERSION;
@@ -68,6 +68,9 @@
           metas: {}
         },
         gems: { ligado: true, juntar: true, suprema: false },
+        sigil: { ligado: true },
+        missions: { ligado: true },
+        duels: { ligado: true, maxRodada: 1, minChance: 55, refreshGratis: true },
         socket: { ligado: true },
         enhance: { ligado: true },
         sell: { ligado: true, rarity: 2, level: 9999 },
@@ -118,10 +121,11 @@
   const store = chrome.storage.local;
   let cfg = defaults();
   let stats = { forjaTotal: 0, forjaPerdidos: 0, equipTotal: 0, vendidos: 0, aprimorados: 0, gemTotais: {}, upNiveis: {}, upGasto: {},
-    alchemyCriados: 0, alchemyReciclados: 0, alchemyUpados: 0, transmogFeitos: 0 };
+    alchemyCriados: 0, alchemyReciclados: 0, alchemyUpados: 0, transmogFeitos: 0,
+    missionResgatadas: 0, duelosGanhos: 0, duelosPerdidos: 0, sigilosEngastados: 0 };
   let status = {
     forja: "", up: "", gem: "", equip: "", sell: "", enhance: "", socket: "", organize: "",
-    alchemy: "", transmog: "",
+    alchemy: "", transmog: "", missions: "", duels: "", sigil: "",
     character: null, lastAction: "", updatedAt: 0, counts: { forja: 0, venda: 0, alchemy: 0, transmog: 0 }, roundAt: 0
   };
   let ui = { aberto: true, aba: "inicio", x: null, y: null, minimizado: false };
@@ -532,6 +536,7 @@
           <button class="tab" data-tab="venda"><span class="ico">⌫</span><span>Venda</span><i id="vivoVenda"></i></button>
           <button class="tab" data-tab="alchemy"><span class="ico">⚗</span><span>Alquimia</span><i id="vivoAlchemy"></i></button>
           <button class="tab" data-tab="transmog"><span class="ico">🪞</span><span>Transmog</span><i id="vivoTransmog"></i></button>
+          <button class="tab" data-tab="extras"><span class="ico">✦</span><span>Extras</span><i id="vivoExtras"></i></button>
           <button class="tab" data-tab="ajustes"><span class="ico">⚙</span><span>Ajustes</span><i id="vivoAjustes"></i></button>
           <span class="spacer"></span>
           <span class="ver">v${VERSION}</span>
@@ -835,6 +840,41 @@
               <div class="statusbox"><span id="stTransmog">Desligado</span><small id="ctTransmog"></small></div>
             </section>
 
+            <section class="panel" data-panel="extras">
+              <h3>Missões</h3>
+              <div class="row">
+                <span class="grow">Resgatar missões<small>Diárias e semanais prontas, sem clique manual</small></span>
+                <button class="sw" id="swMissions"></button>
+              </div>
+              <div class="statusbox"><span id="stMissions">Desligado</span><small id="ctMissions"></small></div>
+
+              <h3>Duelos</h3>
+              <div class="row">
+                <span class="grow">Duelar sozinho<small>Gasta a energia em adversários que dá para vencer</small></span>
+                <button class="sw" id="swDuels"></button>
+              </div>
+              <div class="grid2">
+                <label class="field">Chance mínima (%)<input id="duelMin" type="number" min="0" max="100" step="5" inputmode="numeric" /></label>
+                <label class="field">Duelos por rodada<input id="duelMax" type="number" min="1" max="5" step="1" inputmode="numeric" /></label>
+              </div>
+              <div class="row">
+                <span class="grow">Atualizar lista grátis<small>Troca os adversários quando a gratuidade está disponível</small></span>
+                <button class="sw" id="swDuelRefresh"></button>
+              </div>
+              <div class="statusbox"><span id="stDuels">Desligado</span><small id="ctDuels"></small></div>
+
+              <h3>Sigilos</h3>
+              <div class="row">
+                <span class="grow">Engastar sigilo<small>Melhor passiva para a classe na arma Celestial equipada</small></span>
+                <button class="sw" id="swSigil"></button>
+              </div>
+              <div class="statusbox"><span id="stSigil">Desligado</span><small id="ctSigil"></small></div>
+              <p class="hint">
+                O sigilo só entra em arma Celestial com encaixe de passiva vazio.
+                Remover um sigilo pode perdê-lo — a extensão não remove.
+              </p>
+            </section>
+
             <section class="panel" data-panel="ajustes">
               <div class="identity">
                 <span class="mark">V</span>
@@ -1111,7 +1151,8 @@
     const s = st || cfg.settings;
     const x = !!(s.equip || s.forge.ligado || s.stats.ligado || s.gems.ligado ||
       s.socket.ligado || s.enhance.ligado || s.sell.ligado || s.lote.ligado || s.organize ||
-      s.alchemy?.ligado || s.transmog?.ligado);
+      s.alchemy?.ligado || s.transmog?.ligado ||
+      s.sigil?.ligado || s.missions?.ligado || s.duels?.ligado);
     return soLigados ? x : x;
   };
 
@@ -1149,6 +1190,13 @@
     st.forge.arcano = true;
     st.forge.estrategia = "bruto";
     st.forge.chanceMinima = 0;
+    // Celestial agora cobre arma, elmo, armadura e anel; a proteção do build
+    // e o Pergaminho da Biblioteca seguram o custo de errar a roleta.
+    st.forge.celestial = true;
+
+    st.sigil = { ligado: true };
+    st.missions = { ligado: true };
+    st.duels = { ligado: true, maxRodada: 1, minChance: 55, refreshGratis: true };
 
     st.stats.ligado = true;
     st.stats.modo = "otimo";
@@ -1276,6 +1324,29 @@
   q("swSocket").addEventListener("click", () => mexerModulo(() => {
     cfg.settings.socket.ligado = !cfg.settings.socket.ligado;
   }));
+  q("swMissions").addEventListener("click", () => mexerModulo(() => {
+    cfg.settings.missions.ligado = !cfg.settings.missions.ligado;
+  }));
+  q("swDuels").addEventListener("click", () => mexerModulo(() => {
+    cfg.settings.duels.ligado = !cfg.settings.duels.ligado;
+  }));
+  q("swSigil").addEventListener("click", () => mexerModulo(() => {
+    cfg.settings.sigil.ligado = !cfg.settings.sigil.ligado;
+  }));
+  q("swDuelRefresh").addEventListener("click", () => {
+    cfg.settings.duels.refreshGratis = cfg.settings.duels.refreshGratis === false;
+    salvarCfg();
+  });
+  q("duelMin").addEventListener("input", () => {
+    const v = parseInt(q("duelMin").value.replace(/\D/g, ""), 10);
+    cfg.settings.duels.minChance = Number.isNaN(v) ? 55 : Math.max(0, Math.min(100, v));
+    salvarCfg();
+  });
+  q("duelMax").addEventListener("input", () => {
+    const v = parseInt(q("duelMax").value.replace(/\D/g, ""), 10);
+    cfg.settings.duels.maxRodada = Number.isNaN(v) ? 1 : Math.max(1, Math.min(5, v));
+    salvarCfg();
+  });
   q("swSell").addEventListener("click", () => mexerModulo(() => {
     cfg.settings.sell.ligado = !cfg.settings.sell.ligado;
   }));
@@ -1515,14 +1586,17 @@
 
   const MODULOS = [
     ["equip", "Equipar o mais forte", (x) => !!x.equip, "equip"],
+    ["missions", "Missões", (x) => x.missions?.ligado, "missions"],
     ["forja", "Forja", (x) => x.forge.ligado, "forja"],
+    ["sigil", "Sigilos", (x) => x.sigil?.ligado, "sigil"],
     ["atributos", "Atributos", (x) => x.stats.ligado, "up"],
     ["gemas", "Gemas", (x) => x.gems.ligado, "gem"],
     ["socket", "Engaste", (x) => x.socket.ligado, "socket"],
     ["enhance", "Aprimoramento", (x) => x.enhance.ligado, "enhance"],
     ["venda", "Venda", (x) => x.sell.ligado, "sell"],
     ["alchemy", "Alquimia", (x) => x.alchemy.ligado, "alchemy"],
-    ["transmog", "Transmog", (x) => x.transmog.ligado, "transmog"]
+    ["transmog", "Transmog", (x) => x.transmog.ligado, "transmog"],
+    ["duels", "Duelos", (x) => x.duels?.ligado, "duels"]
   ];
 
   function textoModulo(chave) {
@@ -1536,6 +1610,9 @@
       case "sell": return status.sell || "Desligada";
       case "alchemy": return status.alchemy || "Desligada";
       case "transmog": return status.transmog || "Desligado";
+      case "missions": return status.missions || "Missões: consultando...";
+      case "sigil": return status.sigil || "Sigilo: aguardando";
+      case "duels": return status.duels || "Duelos: aguardando";
       default: return "";
     }
   }
@@ -1918,6 +1995,21 @@
     q("stTransmog").textContent = st.transmog.ligado ? (status.transmog || "Procurando itens...") : "Desligado";
     q("ctTransmog").textContent = `Transmogs: ${fmt(stats.transmogFeitos)}`;
 
+    // Extras: missões, duelos e sigilos
+    q("swMissions").classList.toggle("on", !!st.missions?.ligado);
+    q("swDuels").classList.toggle("on", !!st.duels?.ligado);
+    q("swSigil").classList.toggle("on", !!st.sigil?.ligado);
+    q("swDuelRefresh").classList.toggle("on", st.duels?.refreshGratis !== false);
+    if (!ativo(q("duelMin"))) q("duelMin").value = st.duels?.minChance ?? 55;
+    if (!ativo(q("duelMax"))) q("duelMax").value = st.duels?.maxRodada ?? 1;
+    q("stMissions").textContent = st.missions?.ligado ? (status.missions || "Consultando missões...") : "Desligado";
+    q("ctMissions").textContent = `Resgatadas: ${fmt(stats.missionResgatadas)}` +
+      (Number(status.counts?.missoes) > 0 ? ` · ${status.counts.missoes} pronta(s) agora` : "");
+    q("stDuels").textContent = st.duels?.ligado ? (status.duels || "Consultando duelos...") : "Desligado";
+    q("ctDuels").textContent = `Vitórias: ${fmt(stats.duelosGanhos)} · Derrotas: ${fmt(stats.duelosPerdidos)}`;
+    q("stSigil").textContent = st.sigil?.ligado ? (status.sigil || "Aguardando arma Celestial") : "Desligado";
+    q("ctSigil").textContent = `Engastados: ${fmt(stats.sigilosEngastados)}`;
+
     // Ajustes
     if (!ativo(q("fontRange"))) q("fontRange").value = st.font ?? 12;
     q("fontVal").textContent = `${st.font ?? 12}px`;
@@ -1933,6 +2025,7 @@
     q("vivoVenda").classList.toggle("vivo", !!st.sell.ligado || !!st.lote.ligado);
     q("vivoAlchemy").classList.toggle("vivo", !!st.alchemy.ligado);
     q("vivoTransmog").classList.toggle("vivo", !!st.transmog.ligado);
+    q("vivoExtras").classList.toggle("vivo", !!st.missions?.ligado || !!st.duels?.ligado || !!st.sigil?.ligado);
     q("vivoAjustes").classList.toggle("vivo", false);
 
     // Se o motor ficou parado, o rodapé aponta o caminho em vez de mentir.

@@ -31,6 +31,9 @@ function defaults() {
       metas: {}
     },
     gems: { ligado: true, juntar: true, suprema: false },
+    sigil: { ligado: true },
+    missions: { ligado: true },
+    duels: { ligado: true, maxRodada: 1, minChance: 55, refreshGratis: true },
     socket: { ligado: true },
     enhance: { ligado: true },
     sell: { ligado: true, rarity: 2, level: 9999 },
@@ -118,7 +121,8 @@ function render() {
   const algumModulo = cfg.settings?.equip || cfg.settings?.forge?.ligado ||
     cfg.settings?.stats?.ligado || cfg.settings?.gems?.ligado ||
     cfg.settings?.socket?.ligado || cfg.settings?.enhance?.ligado ||
-    cfg.settings?.sell?.ligado || cfg.settings?.lote?.ligado;
+    cfg.settings?.sell?.ligado || cfg.settings?.lote?.ligado ||
+    cfg.settings?.missions?.ligado || cfg.settings?.duels?.ligado || cfg.settings?.sigil?.ligado;
 
   const pill = $("statusPill");
   pill.className = "pill";
@@ -274,12 +278,15 @@ function renderCandidates() {
 
 const MODULOS = [
   ["Equipar o mais forte", (x) => !!x.equip, "equip"],
+  ["Missões", (x) => x.missions?.ligado, "missions"],
   ["Forja", (x) => x.forge?.ligado, "forja"],
+  ["Sigilos", (x) => x.sigil?.ligado, "sigil"],
   ["Atributos", (x) => x.stats?.ligado, "up"],
   ["Gemas", (x) => x.gems?.ligado, "gem"],
   ["Engaste", (x) => x.socket?.ligado, "socket"],
   ["Aprimoramento", (x) => x.enhance?.ligado, "enhance"],
-  ["Venda individual", (x) => x.sell?.ligado, "sell"]
+  ["Venda individual", (x) => x.sell?.ligado, "sell"],
+  ["Duelos", (x) => x.duels?.ligado, "duels"]
 ];
 
 function renderModules() {

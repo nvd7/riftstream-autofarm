@@ -46,7 +46,8 @@
   const ATRIBUTOS = { forca: "str", vitalidade: "vit", defesa: "def", agilidade: "agi", sorte: "luk" };
   const NOMES = { forca: "Força", vitalidade: "Vitalidade", defesa: "Defesa", agilidade: "Agilidade", sorte: "Sorte" };
   const RARIDADE_NOME = ["Comum", "Incomum", "Raro", "Épico", "Lendário", "Evento", "Imortal", "Arcano", "Celestial"];
-  const FORGE_COST_FACTOR = [1, 1.35, 1.8, 2.5, 4, 3, 7, 11];
+  // Bundle (`[1,1.35,1.8,2.5,4,3,7,11,16]`): índice 8 é a forja de Celestial.
+  const FORGE_COST_FACTOR = [1, 1.35, 1.8, 2.5, 4, 3, 7, 11, 16];
   // Alvo Lendário+ passa pela roleta; abaixo disso a forja é garantida.
   const ROLETA_MIN = 4;
   // Piso do nível do resultado (bundle, função `cH`): a fusão que gera Imortal
@@ -125,6 +126,12 @@
       metas: {}
     },
     gems: { ligado: true, juntar: true, suprema: false },
+    // Sigilos (passivas das armas Celestiais): o melhor para a classe vai para a arma.
+    sigil: { ligado: true },
+    // Missões diárias e semanais: resgata tudo que estiver pronto.
+    missions: { ligado: true },
+    // Duelos: gasta a energia em adversários que valem a pena.
+    duels: { ligado: true, maxRodada: 1, minChance: 55, refreshGratis: true },
     socket: { ligado: true },
     enhance: { ligado: true },
     sell: { ligado: true, rarity: 2, level: 9999 },
@@ -155,11 +162,12 @@
     forjaTotal: 0, forjaPerdidos: 0, equipTotal: 0, vendidos: 0, aprimorados: 0,
     gemTotais: { juntadas: 0, supremas: 0, perdidas: 0 }, upNiveis: {}, upGasto: {},
     chances: {},
-    alchemyCriados: 0, alchemyReciclados: 0, alchemyUpados: 0, transmogFeitos: 0, transmogAlvos: {}
+    alchemyCriados: 0, alchemyReciclados: 0, alchemyUpados: 0, transmogFeitos: 0, transmogAlvos: {},
+    missionResgatadas: 0, duelosGanhos: 0, duelosPerdidos: 0, sigilosEngastados: 0
   };
   let status = {
     forja: "", up: "", gem: "", equip: "", sell: "", enhance: "", organize: "",
-    alchemy: "", transmog: "",
+    alchemy: "", transmog: "", missions: "", duels: "", sigil: "",
     character: null, lastAction: "", updatedAt: 0,
     counts: { forja: 0, venda: 0, alchemy: 0, transmog: 0 }, roundAt: 0
   };
@@ -213,6 +221,12 @@
     // automático espera e o que dá o maior salto de força.
     out.forge.arcano = out.forge.arcano !== false;
     out.forge.celestial = out.forge.celestial === true;
+    out.sigil.ligado = out.sigil.ligado !== false;
+    out.missions.ligado = out.missions.ligado !== false;
+    out.duels.ligado = out.duels.ligado !== false;
+    out.duels.maxRodada = Math.max(1, Math.min(5, Math.round(num(out.duels.maxRodada, 1))));
+    out.duels.minChance = Math.max(0, Math.min(100, Math.round(num(out.duels.minChance, 55))));
+    out.duels.refreshGratis = out.duels.refreshGratis !== false;
     out.transmog.alvoSlot = ["arma","elmo","armadura","anel"].includes(out.transmog.alvoSlot) ? out.transmog.alvoSlot : "arma";
     out.transmog.fonteSlot = ["arma","elmo","armadura","anel"].includes(out.transmog.fonteSlot) ? out.transmog.fonteSlot : "arma";
     // O autosell do site roda fora da extensão e não conhece a reserva da
@@ -328,7 +342,8 @@
     const x = s();
     return x.equip || x.forge.ligado || x.stats.ligado || x.gems.ligado ||
       x.socket.ligado || x.enhance.ligado || x.sell.ligado || x.lote.ligado ||
-      x.alchemy?.ligado || x.transmog?.ligado || x.organize;
+      x.alchemy?.ligado || x.transmog?.ligado || x.organize ||
+      x.sigil?.ligado || x.missions?.ligado || x.duels?.ligado;
   };
 
   const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -796,49 +811,71 @@
 
   /* ---------------------------- pergaminhos ------------------------------- */
 
-  // O jogo tem três pergaminhos e cada um serve numa faixa: o geral
-  // (`luckscroll`), o Grande (`bigscroll`, Imortal+) e o Supremo
-  // (`arcanescroll`, só Arcano). Escolher o maior bônus disponível é o caminho
-  // mais barato para a roleta passar.
-  const SCROLL_KINDS = {
-    luckscroll: { destinos: [4, 5, 6, 7], bonus: 0.1 },
-    bigscroll: { destinos: [6, 7, 8], bonus: 0.25 },
-    arcanescroll: { destinos: [7, 8], bonus: 0.5 }
-  };
+  // Todo pergaminho do jogo é `kind:"luckscroll"`: muda o bônus do item e o
+  // look 3 do Pergaminho da Biblioteca (-5%, mas guarda os itens se falhar).
+  const SCROLL_BONUS = { luckscroll: 0.1, bigscroll: 0.25, arcanescroll: 0.5, libraryscroll: -0.05 };
+  const SCROLL_DESTINOS = { sorte: [4, 5, 6, 7], grande: [6, 7, 8], supremo: [7, 8], biblioteca: [4, 5, 6, 7, 8] };
 
   function estoqueDe(i) {
     return num(i?.count ?? i?.quantity ?? i?.amount, 1);
+  }
+
+  function ehProtecao(i) {
+    return num(i?.look, 0) === 3 || String(i?.kind || "").toLowerCase() === "libraryscroll" ||
+      /biblioteca/i.test(String(i?.name || ""));
+  }
+
+  function tipoPergaminho(i) {
+    if (ehProtecao(i)) return "biblioteca";
+    const kind = String(i?.kind || "").toLowerCase();
+    if (kind === "bigscroll") return "grande";
+    if (kind === "arcanescroll") return "supremo";
+    const r = num(i?.rarity, 0);
+    return r >= 7 ? "supremo" : r >= 6 ? "grande" : "sorte";
   }
 
   function pergaminhoCompativel(i, destino) {
     if (!i || i.slot !== "consumable" || i.equipped || i.favorite) return false;
     if (estoqueDe(i) <= 0) return false;
     const kind = String(i.kind || "").toLowerCase();
-    const regra = SCROLL_KINDS[kind];
-    if (regra) return regra.destinos.includes(destino);
     const nome = String(i.name || "").toLowerCase();
-    if (!nome.includes("pergaminho") && !nome.includes("scroll")) return false;
-    // Item antigo sem `kind`: só dá para arriscar nas roletas baixas.
-    return destino <= 5;
+    if (kind !== "luckscroll" && !SCROLL_BONUS[kind] && !nome.includes("pergaminho") && !nome.includes("scroll")) {
+      return false;
+    }
+    const destinos = SCROLL_DESTINOS[tipoPergaminho(i)];
+    return !!destinos && destinos.includes(destino);
   }
 
   function bonusDoPergaminho(i) {
     const doItem = num(i?.bonus, NaN);
-    if (Number.isFinite(doItem) && doItem > 0) return doItem;
-    const regra = SCROLL_KINDS[String(i?.kind || "").toLowerCase()];
-    if (regra) return regra.bonus;
+    if (Number.isFinite(doItem)) return doItem;
+    const kind = String(i?.kind || "").toLowerCase();
+    if (SCROLL_BONUS[kind] !== undefined) return SCROLL_BONUS[kind];
+    const tipo = tipoPergaminho(i);
+    if (tipo === "supremo") return 0.5;
+    if (tipo === "grande") return 0.25;
+    if (tipo === "biblioteca") return -0.05;
     return num(roleta.bonusPergaminho, 0.1);
   }
 
-  function melhorPergaminho(ch, destino, usados) {
-    let melhor = null;
+  // Pergaminho positivo dá chance; o da Biblioteca protege os 4 itens.
+  // Nos destinos caros (Arcano/Celestial) a proteção vale mais que +10%.
+  function melhorPergaminho(ch, destino, usados, chanceSem = 0) {
+    let positivo = null;
+    let protecao = null;
     for (const i of ch.items || []) {
-      if (usados?.has(i.id)) continue;
-      if (!pergaminhoCompativel(i, destino)) continue;
+      if (usados?.has(i.id) || !pergaminhoCompativel(i, destino)) continue;
       const bonus = bonusDoPergaminho(i);
-      if (!melhor || bonus > melhor.bonus) melhor = { item: i, bonus };
+      if (ehProtecao(i)) {
+        if (!protecao || bonus > protecao.bonus) protecao = { item: i, bonus, protege: true };
+      } else if (bonus > 0 && (!positivo || bonus > positivo.bonus)) {
+        positivo = { item: i, bonus, protege: false };
+      }
     }
-    return melhor;
+    const p = Math.min(1, chanceSem + (positivo ? positivo.bonus : 0));
+    if (destino >= 8 && chanceSem < 1) return protecao || positivo;
+    if (destino >= 7 && protecao && (!positivo || p < 0.6)) return protecao;
+    return positivo || null;
   }
 
   /* ----------------------------- meta arcano ------------------------------ */
@@ -906,6 +943,7 @@
       let liberados = [];
       try {
         for (const item of g.itens) {
+          if (protegidoPeloBuild(item)) continue;
           if (!(await ehMelhor(item, ch.cls))) liberados.push(item);
         }
       } catch (e) {
@@ -930,9 +968,10 @@
       // Pergaminho certo para o destino. Se a chance já está em 100% sem ele,
       // guarda o pergaminho para a próxima tentativa.
       let pergaminho = null;
-      let chance = chanceDeForja(destino, g.slot, 0);
-      if (f.useScroll && destino >= ROLETA_MIN && chance < 1) {
-        const achado = melhorPergaminho(ch, destino, scrollsUsados);
+      const chanceSem = chanceDeForja(destino, g.slot, 0);
+      let chance = chanceSem;
+      if (f.useScroll && destino >= ROLETA_MIN && chanceSem < 1) {
+        const achado = melhorPergaminho(ch, destino, scrollsUsados, chanceSem);
         if (achado) {
           pergaminho = achado;
           chance = chanceDeForja(destino, g.slot, achado.bonus);
@@ -993,8 +1032,14 @@
           });
         }
         if (!sucesso) {
-          salvarStats({ forjaPerdidos: num(stats.forjaPerdidos) + 1 });
-          setStatus("forja", `Roleta falhou (${pct(chance)}): ${rotulo} — ${precisa} itens perdidos`);
+          const protegido = res.itemsKept === true || res.kept === true ||
+            (pergaminho && pergaminho.protege);
+          if (protegido) {
+            setStatus("forja", `Roleta falhou (${pct(chance)}), mas a Biblioteca guardou os ${precisa} itens`);
+          } else {
+            salvarStats({ forjaPerdidos: num(stats.forjaPerdidos) + 1 });
+            setStatus("forja", `Roleta falhou (${pct(chance)}): ${rotulo} — ${precisa} itens perdidos`);
+          }
         } else {
           salvarStats({ forjaTotal: num(stats.forjaTotal) + 1 });
           setStatus("forja", `Forjado: ${itemNome || rotulo} (nv ${num(res.result?.itemLevel, lo)}-${hi})`);
@@ -1355,6 +1400,65 @@
     return fez;
   }
 
+  /* ------------------------------- sigilos ------------------------------- */
+
+  // Passivas das armas Celestiais (bundle, ids 1..14), por valor na classe.
+  const SIGIL_PRIO = {
+    warrior: [12, 4, 3, 5, 7, 8, 9, 1, 2, 6, 10, 11, 13, 14],
+    archer: [10, 11, 4, 3, 5, 7, 8, 9, 1, 2, 6, 12, 13, 14],
+    cleric: [14, 13, 4, 3, 5, 7, 8, 9, 1, 2, 6, 10, 11, 12]
+  };
+  const SIGIL_EXCLUSIVE = { 10: "archer", 11: "archer", 12: "warrior", 13: "cleric", 14: "cleric" };
+  const SIGIL_NOME = {
+    1: "Sede de Sangue", 2: "Pulso Vital", 3: "Executor", 4: "Eco Lunar", 5: "Fenda",
+    6: "Pele de Estrela", 7: "Véu Celeste", 8: "Barreira do Alvorecer", 9: "Passo Lunar",
+    10: "Salva Celestial", 11: "Chuva de Estrelas", 12: "Onda de Choque", 13: "Bênção Dupla", 14: "Luz Persistente"
+  };
+
+  function melhorSigilo(ch) {
+    const cls = String(ch?.cls || "warrior").toLowerCase();
+    const prio = SIGIL_PRIO[cls] || SIGIL_PRIO.warrior;
+    const disponiveis = (ch?.sigils || []).filter((x) => num(x?.count) > 0);
+    const ranqueados = disponiveis
+      .filter((x) => !SIGIL_EXCLUSIVE[x.passiveId] || SIGIL_EXCLUSIVE[x.passiveId] === cls)
+      .sort((a, b) => {
+        const ia = prio.indexOf(num(a.passiveId));
+        const ib = prio.indexOf(num(b.passiveId));
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    return ranqueados[0] || null;
+  }
+
+  async function sigilarUm(ch) {
+    if (!s().sigil.ligado) return false;
+    const arma = (ch.items || []).find((i) => i.equipped && i.slot === "weapon" && i.passiveSlot);
+    if (!arma) { setStatus("sigil", "Arma equipada não tem encaixe de passiva (só Celestial)"); return false; }
+    if (num(arma.passive, 0) > 0) {
+      setStatus("sigil", `Sigilo ${SIGIL_NOME[arma.passive] || arma.passive} já está na arma`);
+      return false;
+    }
+    const melhor = melhorSigilo(ch);
+    if (!melhor) { setStatus("sigil", "Nenhum sigilo compatível no inventário"); return false; }
+    const passiveId = num(melhor.passiveId);
+    const nome = SIGIL_NOME[passiveId] || `#${passiveId}`;
+    if (SIMULAR) {
+      window.__plano?.push(`sigilo ${nome} em ${arma.name}`);
+      return true;
+    }
+    try {
+      await api(`/api/me/items/${arma.id}/passive`, { passiveId });
+      salvarStats({ sigilosEngastados: num(stats.sigilosEngastados) + 1 });
+      setStatus("sigil", `Sigilo ${nome} engastado em ${arma.name}`);
+      status.lastAction = `Sigilo ${nome} engastado`;
+      return true;
+    } catch (e) {
+      console.warn("[Sigilo]", e);
+      bloquear("sigil", "Engaste do sigilo recusado pelo jogo", ESPERA_PROTEGIDO, "sigil");
+      setStatus("sigil", "Engaste do sigilo recusado pelo jogo");
+      return false;
+    }
+  }
+
   /* ----------------------------- aprimoramento ---------------------------- */
 
   function planoAprimorar(ch) {
@@ -1542,6 +1646,8 @@
     if (!i || i.equipped || i.favorite) return false;
     if (i.slot === "cosmetic" || i.slot === "consumable") return false;
     if (i.gems?.length) return false;
+    // Arcano e Celestial são material de forja/equipamento, nunca de alquimia.
+    if (num(i.rarity, 0) >= 7) return false;
     return ["weapon", "helmet", "armor", "ring"].includes(i.slot);
   }
 
@@ -1561,7 +1667,7 @@
     const a = s().alchemy;
     if (!a.ligado) return false;
 
-    const slotAlvo = slotApi(a.slotAlvo);
+    let slotAlvo = slotApi(a.slotAlvo);
     try {
       // Formato real de GET /api/me/alchemy (conferido no bundle do jogo):
       // { enabled, level, maxLevel, maxRarity, fragNeed, xp, xpNeed, xpReady,
@@ -1602,13 +1708,25 @@
 
       // 2) Criar item quando tem fragmentos suficientes do slot/raridade escolhidos.
       if (a.criar) {
-        const raridadeAlvo = Math.min(num(a.raridadeAlvo, 0), maxRaridade);
-        const alvo = fragmentos.find(
+        let raridadeAlvo = Math.min(num(a.raridadeAlvo, 0), maxRaridade);
+        let alvo = fragmentos.find(
           (f) =>
             f.slot === slotAlvo &&
             num(f.rarity, 0) === raridadeAlvo &&
             num(f.count, 0) >= fragNeed
         );
+        // No automático o alvo sai do próprio estoque: a maior raridade que
+        // já fecha os fragmentos, empatando pelo maior monte.
+        if (!alvo && s().auto) {
+          const opcoes = fragmentos
+            .filter((f) => num(f.rarity, 0) <= maxRaridade && num(f.count, 0) >= fragNeed)
+            .sort((x, y) => num(y.rarity, 0) - num(x.rarity, 0) || num(y.count, 0) - num(x.count, 0));
+          if (opcoes.length) {
+            alvo = opcoes[0];
+            slotAlvo = alvo.slot;
+            raridadeAlvo = num(alvo.rarity, 0);
+          }
+        }
         if (alvo) {
           if (SIMULAR) {
             window.__plano?.push(`alchemy craft ${slotAlvo} ${raridadeAlvo}`);
@@ -1636,6 +1754,7 @@
           const candidatos = [];
           for (const i of reciclaveis) {
             if (protegidos.has(i.id)) continue;
+            if (protegidoPeloBuild(i)) continue;
             if (recemCriadosAlq.has(i.id)) continue;
             if (candidatos.length >= MAX_RECICLAR) break;
             const eq = equipados[i.slot];
@@ -1843,6 +1962,190 @@
     }
   }
 
+  /* -------------------------------- missões ------------------------------- */
+
+  const MISSOES_TTL = 60 * 1000;
+  const missoesEstado = { at: 0, dados: null, falhouAte: 0 };
+
+  function marcarResgatada(dados, alvo) {
+    const marcar = (lista) => (lista || []).map((m) =>
+      m.period === alvo.period && m.slot === alvo.slot ? { ...m, claimed: true } : m);
+    return { ...dados, daily: marcar(dados.daily), weekly: marcar(dados.weekly) };
+  }
+
+  function resumoMissoes() {
+    const d = missoesEstado.dados;
+    if (!d) return { prontas: [], texto: "" };
+    const todas = [...(d.daily || []), ...(d.weekly || [])];
+    const prontas = todas.filter((m) => m.done && !m.claimed);
+    const feitas = todas.filter((m) => m.claimed).length;
+    const texto = prontas.length
+      ? `${prontas.length} pronta(s) para resgatar · ${feitas}/${todas.length} resgatadas`
+      : `Missões ${feitas}/${todas.length} resgatadas · nenhuma pronta`;
+    return { prontas, texto };
+  }
+
+  async function missoesUm() {
+    if (!s().missions.ligado) return false;
+    if (Date.now() < missoesEstado.falhouAte) return false;
+    if (Date.now() - missoesEstado.at >= MISSOES_TTL) {
+      try {
+        missoesEstado.dados = await api("/api/missions");
+        missoesEstado.at = Date.now();
+      } catch (e) {
+        missoesEstado.falhouAte = Date.now() + ESPERA_FALHA;
+        setStatus("missions", "Missões indisponíveis agora");
+        return false;
+      }
+    }
+    const { prontas, texto } = resumoMissoes();
+    if (!prontas.length) { setStatus("missions", texto); return false; }
+    const m = prontas[0];
+    if (SIMULAR) {
+      window.__plano?.push(`missão resgatar ${m.period}${m.slot} ${m.title}`);
+      missoesEstado.dados = marcarResgatada(missoesEstado.dados, m);
+      setStatus("missions", `Resgataria: ${m.title}`);
+      return true;
+    }
+    try {
+      const res = await api("/api/missions/claim", { period: m.period, slot: m.slot });
+      missoesEstado.dados = res?.missions || marcarResgatada(missoesEstado.dados, m);
+      salvarStats({ missionResgatadas: num(stats.missionResgatadas) + 1 });
+      setStatus("missions", `Resgatou: ${m.title}`);
+      status.lastAction = `Resgatou missão: ${m.title}`;
+      return true;
+    } catch (e) {
+      console.warn("[Missões]", e);
+      missoesEstado.falhouAte = Date.now() + ESPERA_FALHA;
+      setStatus("missions", `Não resgatou "${m.title}" (${e?.codigo || e?.message || "erro"})`);
+      return false;
+    }
+  }
+
+  /* --------------------------------- duelos ------------------------------- */
+
+  const DUELOS_TTL = 30 * 1000;
+  const duelosEstado = { at: 0, dados: null, falhouAte: 0, insp: new Map(), feitos: 0 };
+
+  function poderDuelo(st) {
+    const atk = num(st?.atk, 0), hp = num(st?.maxHp, 0), def = num(st?.def, 0);
+    const aspd = num(st?.aspd, 1) || 1;
+    const crit = Math.min(60, num(st?.crit, 0)) / 100;
+    const critDmg = num(st?.critDmg, 0);
+    const dps = atk * aspd * (1 + crit * (0.75 + critDmg));
+    const ehp = hp * (1 + 4 * def / 100);
+    return Math.max(1e-6, dps * ehp);
+  }
+
+  function chanceDuelo(meu, opp) {
+    const a = poderDuelo(meu), b = poderDuelo(opp);
+    return a / (a + b);
+  }
+
+  async function melhorOponente(ch, dados) {
+    const historico = Array.isArray(dados.history) ? dados.history : [];
+    const desde = Date.now() - 24 * 3600 * 1000;
+    const vitorias = {};
+    for (const h of historico) {
+      if (h.mine && h.won && Date.parse(h.at) > desde) {
+        vitorias[h.oppId] = (vitorias[h.oppId] || 0) + 1;
+      }
+    }
+    let melhor = null;
+    for (const op of (dados.opponents || []).slice(0, 8)) {
+      const rep = vitorias[op.userId] || 0;
+      if (rep >= 3) continue;
+      let cache = duelosEstado.insp.get(op.userId);
+      if (!cache || Date.now() - cache.at > 10 * 60 * 1000) {
+        try {
+          const dadosIns = await api(`/api/duels/inspect/${op.userId}`);
+          cache = { at: Date.now(), dados: dadosIns };
+        } catch (e) {
+          if (e.codigo >= 400 && e.codigo < 500) cache = { at: Date.now(), dados: null };
+          else throw e;
+        }
+        duelosEstado.insp.set(op.userId, cache);
+      }
+      const insp = cache?.dados;
+      if (!insp?.opp?.stats) continue;
+      const minha = insp.me?.stats || ch.stats;
+      const p = chanceDuelo(minha, insp.opp.stats);
+      if (p * 100 < num(s().duels.minChance, 55)) continue;
+      const fator = rep === 0 ? 1 : rep === 1 ? 0.6 : 0.3;
+      const score = p * num(op.winGain, 1) * fator;
+      if (!melhor || score > melhor.score) melhor = { ...op, chance: p, score, rep };
+    }
+    return melhor;
+  }
+
+  async function duelarContra(ch, dados, estado, alvo) {
+    if (!alvo && s().duels.refreshGratis !== false && num(estado.refreshFreeIn, 1) <= 0) {
+      try {
+        const novo = await api("/api/duels/refresh", null);
+        dados = { ...dados, ...novo };
+        duelosEstado.dados = dados;
+        alvo = await melhorOponente(ch, dados);
+      } catch (e) { console.warn("[Duelo] refresh", e); }
+    }
+    if (!alvo) {
+      setStatus("duels", `Nenhum adversário acima de ${s().duels.minChance}% de chance`);
+      return false;
+    }
+    if (SIMULAR) {
+      window.__plano?.push(`duelo vs ${alvo.name} (${Math.round(alvo.chance * 100)}%, +${alvo.winGain} honra)`);
+      duelosEstado.feitos += 1;
+      return true;
+    }
+    const honraAntes = num(estado.honor, 0);
+    try {
+      const res = await api("/api/duels/fight", { opponentId: alvo.userId });
+      duelosEstado.feitos += 1;
+      const st = res?.state || {};
+      if (res?.state) duelosEstado.dados = { ...duelosEstado.dados, state: res.state };
+      const ganhou = res?.won === true || res?.result === "win" || num(st.honor, 0) > honraAntes;
+      if (ganhou) salvarStats({ duelosGanhos: num(stats.duelosGanhos) + 1 });
+      else salvarStats({ duelosPerdidos: num(stats.duelosPerdidos) + 1 });
+      const delta = num(st.honor, honraAntes) - honraAntes;
+      const drop = res?.drop
+        ? (res.drop.kind === "gold" ? `${num(res.drop.qty).toLocaleString("pt-BR")}g` : res.drop.name)
+        : "";
+      setStatus("duels", `${ganhou ? "Venceu" : "Perdeu"} ${alvo.name} (${delta >= 0 ? "+" : ""}${delta} honra)${drop ? ` · prêmio: ${drop}` : ""}`);
+      status.lastAction = `Duelo ${ganhou ? "ganho" : "perdido"} contra ${alvo.name}`;
+      return true;
+    } catch (e) {
+      console.warn("[Duelo]", e);
+      duelosEstado.falhouAte = Date.now() + ESPERA_FALHA;
+      setStatus("duels", `Duelo recusado (${e?.codigo || e?.message || "erro"})`);
+      return false;
+    }
+  }
+
+  async function duelosUm(ch) {
+    const d = s().duels;
+    if (!d.ligado || Date.now() < duelosEstado.falhouAte) return false;
+    if (duelosEstado.feitos >= Math.max(1, num(d.maxRodada, 1))) return false;
+    if (Date.now() - duelosEstado.at >= DUELOS_TTL) {
+      try {
+        duelosEstado.dados = await api("/api/duels");
+        duelosEstado.at = Date.now();
+        duelosEstado.feitos = 0;
+      } catch (e) {
+        duelosEstado.falhouAte = Date.now() + ESPERA_FALHA;
+        setStatus("duels", "Duelos indisponíveis agora");
+        return false;
+      }
+    }
+    let dados = duelosEstado.dados;
+    const estado = dados?.state || {};
+    const custo = Math.max(1, num(estado.energyCost, 20));
+    if (num(estado.energy, 0) < custo) {
+      setStatus("duels", `Sem energia para duelo (${num(estado.secondsToNext, 0) ? `próxima em ${Math.ceil(num(estado.secondsToNext) / 60)} min` : "recarregando"})`);
+      return false;
+    }
+    let alvo = await melhorOponente(ch, dados);
+    return duelarContra(ch, dados, estado, alvo);
+  }
+
   /* --------------------------------- rodada ------------------------------- */
 
   // Laboratório de build (content/build.js). Roda no máximo a cada 5 min para
@@ -1850,6 +2153,17 @@
   // do jogo e grava o resultado em `rsafBuild` para o painel.
   const BUILD_TTL = 5 * 60 * 1000;
   let buildAt = 0;
+  let ultimoBuild = null;
+
+  // Peça que o laboratório de build escolheu para o melhor conjunto: não vira
+  // material de forja nem de alquimia enquanto esse conjunto for melhor que o atual.
+  function protegidoPeloBuild(item) {
+    const b = ultimoBuild;
+    if (!b || !item) return false;
+    if (!(b.melhor?.ids || []).includes(item.id)) return false;
+    return num(b.melhor?.power, 0) > num(b.atual?.power, 0) * 1.002;
+  }
+
   async function analisarBuild(ch, force = false) {
     if (!window.RSAFBuild || typeof window.RSAFBuild.analisar !== "function") return null;
     if (!force && Date.now() - buildAt < BUILD_TTL) return null;
@@ -1859,6 +2173,7 @@
     buildAt = Date.now();
     try {
       const r = window.RSAFBuild.analisar(ch);
+      ultimoBuild = r || null;
       if (r && store) await store.set({ rsafBuild: r });
       return r;
     } catch (e) {
@@ -1876,11 +2191,14 @@
 
     let agiu = false;
     const modulos = [
+      { id: "missions", chave: "missions", ligado: () => s().missions.ligado, acao: () => missoesUm() },
       { id: "equip", ligado: () => s().equip, acao: equiparUm },
       // Forja primeiro: é o módulo que mais depende de itens que os outros
       // consumiriam (venda, aprimoramento, alquimia e transmog).
       { id: "forja", ligado: () => s().forge.ligado, acao: forjarUm },
       { id: "gem", ligado: () => s().gems.ligado, acao: gemasUm },
+      { id: "sigil", chave: "sigil", ligado: () => s().sigil.ligado, acao: sigilarUm },
+      { id: "duels", chave: "duels", ligado: () => s().duels.ligado, acao: duelosUm },
       { id: "socket", ligado: () => s().socket.ligado, acao: engastarUm },
       { id: "enhance", ligado: () => s().enhance.ligado, acao: aprimorarUm },
       { id: "sell", ligado: () => s().sell.ligado, acao: venderItens },
@@ -1922,7 +2240,8 @@
         alchemy: s().alchemy.ligado ? 1 : 0,
         transmog: s().transmog.ligado ? 1 : 0,
         reservados: idsDaForja(ch).size,
-        arcano: metaArcano(ch)
+        arcano: metaArcano(ch),
+        missoes: resumoMissoes().prontas.length
       };
       const resumo = resumoPersonagem(ch);
       const comparavel = { ...resumo, at: 0 };
@@ -1998,7 +2317,8 @@
         equip: s().equip, forja: s().forge.ligado, up: s().stats.ligado,
         gem: s().gems.ligado, sell: s().sell.ligado,
         enhance: s().enhance.ligado, socket: s().socket.ligado,
-        alchemy: s().alchemy.ligado, transmog: s().transmog.ligado
+        alchemy: s().alchemy.ligado, transmog: s().transmog.ligado,
+        missions: s().missions.ligado, duels: s().duels.ligado, sigil: s().sigil.ligado
       };
       for (const [campo, ligado] of Object.entries(mapa)) {
         if (ligado) setStatus(campo, texto);
@@ -2050,6 +2370,17 @@
         venderItens,
         transmogUm,
         configurarVendaLote,
+        missoesUm,
+        duelosUm,
+        sigilarUm,
+        melhorSigilo,
+        melhorPergaminho,
+        melhorOponente,
+        marcarResgatada,
+        protegidoPeloBuild,
+        missoesEstado,
+        duelosEstado,
+        definirBuild: (b) => { ultimoBuild = b; },
         plano: () => window.__plano || []
       };
       setInterval(ciclo, INTERVALO);

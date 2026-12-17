@@ -4,6 +4,35 @@ Todas as mudanças relevantes deste projeto são registradas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o
 projeto usa versionamento semântico.
 
+## [4.0.0] - 2026-12-17
+
+### Adicionado
+
+- **Aba Extras (missões, duelos e sigilos).** Três módulos novos no motor e no painel:
+  - **Missões:** lê `/api/missions` a cada 60 s e resgata cada diária/semanal
+    pronta via `POST /api/missions/claim` (`{period, slot}`), uma por passo.
+  - **Duelos:** lê `/api/duels`, compara os atributos reais com cada adversário
+    (`/api/duels/inspect/{id}`), estima a chance de vitória (dano × vida efetiva)
+    e luta só contra quem passa da chance mínima. Evita quem já rendeu 3 vitórias
+    em 24 h, usa a atualização grátis quando disponível e respeita a energia.
+  - **Sigilos:** engasta a melhor passiva da classe (`POST /api/me/items/{id}/passive`)
+    na arma Celestial equipada com encaixe vazio.
+- **Forja Celestial completa.** O fator de custo 16 entrou na conta; arma, elmo,
+  armadura e anel Arcanos viram Celestial (4 peças, 20%, piso Nv. 140).
+- **Pergaminho da Biblioteca.** Lido pelo `bonus` real do item (-5%) e pelo
+  `look 3`; em destino Celestial tem prioridade, porque guarda os 4 itens na falha.
+- **Proteção pelo laboratório de build.** Nenhuma peça do melhor conjunto apontado
+  pelo laboratório vira material de forja ou de alquimia.
+- **Alquimia inteligente no automático.** Escolhe a maior raridade que já fecha os
+  fragmentos, em vez de esperar o slot/raridade fixos do painel.
+- **Arcano e Celestial fora da reciclagem.** A alquimia só recicla até Imortal.
+
+### Alterado
+
+- **Modo automático** liga missões, duelos, sigilos e a forja Celestial junto com
+  o resto. O painel ganhou a aba **Extras** com os três switches, status ao vivo e
+  os contadores (missões resgatadas, vitórias/derrotas, sigilos engastados).
+
 ## [3.5.0] - 2026-12-07
 
 ### Adicionado

@@ -110,6 +110,14 @@ Regras importantes:
   reservado para a forja.
 - **Transmog** usa o item equipado como alvo, não consome molde reservado e
   lembra os alvos já feitos em `stats.transmogAlvos`.
+- **Missões** (`missions`): lê `/api/missions` a cada 60 s e resgata uma pronta
+  por passo com `POST /api/missions/claim` (`{ period, slot }`).
+- **Sigilos** (`sigil`): escolhe a passiva de maior prioridade da classe em
+  `ch.sigils` e engasta na arma Celestial equipada (`POST /api/me/items/{id}/passive`).
+- **Duelos** (`duels`): lê `/api/duels`, estima a chance em cada adversário com
+  `/api/duels/inspect/{id}` (dps × vida efetiva), respeita energia e `maxRodada`,
+  evita repetir vitória contra o mesmo jogador 3× em 24 h e usa a atualização
+  grátis quando não há alvo bom.
 - **Pausas** (`pausados`) impedem repetir um grupo que acabou de falhar por
   30–60 s.
 
